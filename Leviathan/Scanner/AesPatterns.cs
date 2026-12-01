@@ -1,10 +1,6 @@
-#nullable enable
 namespace Leviathan.Scanner;
 
-/// <summary>
-/// Каталог сигнатур для пошуку AES-256 ключа у виконуваних файлах UE.
-/// 4 класичні патерни AESDumpster 1.2.5 (UE 4.19–5.3) + 4 сучасні (UE 5.4–5.8).
-/// </summary>
+// Каталог сигнатур для пошуку AES-256 ключа у виконуваних файлах UE. 4 класичні патерни AESDumpster 1.2.5 (UE 4.19–5.3) + 4 сучасні (UE 5.4–5.8).
 public static class AesPatterns
 {
     public static AesPattern Legacy0 { get; } = new()

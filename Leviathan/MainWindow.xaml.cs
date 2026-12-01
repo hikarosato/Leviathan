@@ -1,5 +1,6 @@
 using Leviathan.Scanner;
 using Microsoft.Win32;
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Media;
 
@@ -36,7 +37,7 @@ public sealed class AesCandidateRow
             VerifyTag = AesVerifyTag.Verified;
         else if (c.IsKnownFalsePositive)
             VerifyTag = AesVerifyTag.KnownFalsePositive;
-        else if (!string.IsNullOrEmpty(c.VerificationNote) && c.VerificationNote != "Pak не надано для валідації.")
+        else if (!string.IsNullOrEmpty(c.VerificationNote) && c.VerificationNote != AesKeyValidator.NoPakNote)
             VerifyTag = AesVerifyTag.Miss;
         else
             VerifyTag = AesVerifyTag.NotChecked;
@@ -54,11 +55,13 @@ public partial class MainWindow : Window
 {
     private string? _exePath;
     private string? _pakPath;
-    private AesPeFile? _pe;
     private AesKeyValidator? _validator;
     private CancellationTokenSource? _cts;
     private bool _isScanning;
     private List<AesCandidateRow> _allRows = [];
+    private int? _pendingMemoryPid;
+    private string? _pendingMemoryName;
+    private string? _pendingDumpPath;
 
     public MainWindow()
     {
@@ -76,10 +79,14 @@ public partial class MainWindow : Window
     private void SetExe(string path)
     {
         _exePath = path;
+        _pendingMemoryPid = null;
+        _pendingMemoryName = null;
+        _pendingDumpPath = null;
         SetPathBox(ExePathBox, path);
         BrowsePakButton.IsEnabled = true;
         AutoLocatePak(path);
-        _ = RunScanAndValidateAsync();
+        RescanButton.IsEnabled = true;
+        StatusLabel.Text = "Натисни «Сканувати».";
     }
 
     private void SetPak(string path)
@@ -87,7 +94,9 @@ public partial class MainWindow : Window
         _pakPath = path;
         SetPathBox(PakPathBox, path);
         UpdatePakInfo(path);
-        _ = RunScanAndValidateAsync();
+
+        if (!string.IsNullOrEmpty(_exePath) || _pendingMemoryPid.HasValue)
+            RescanButton.IsEnabled = true;
     }
 
     private void MenuAbout_Click(object sender, RoutedEventArgs e)
@@ -254,11 +263,7 @@ public partial class MainWindow : Window
 
     private async Task RunScanAndValidateAsync()
     {
-        if (_isScanning)
-        {
-            _cts?.Cancel();
-            while (_isScanning) await Task.Delay(20);
-        }
+        await CancelRunningScanAsync();
 
         if (string.IsNullOrEmpty(_exePath) || !File.Exists(_exePath))
         {
@@ -266,24 +271,14 @@ public partial class MainWindow : Window
             return;
         }
 
-        _cts = new CancellationTokenSource();
-        var ct = _cts.Token;
-        _isScanning = true;
-        RescanButton.Content = "Скасувати";
-        RescanButton.IsEnabled = true;
-        TimingLabel.Text = "";
-        CandidatesList.ItemsSource = null;
-        ShowAllCheckBox.IsEnabled = false;
-        _allRows.Clear();
-        ScanProgress.IsIndeterminate = true;
-        ScanProgress.Value = 0;
-        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var ct = BeginScan(lockSourceButtons: false);
+        var sw = Stopwatch.StartNew();
 
         try
         {
             StatusLabel.Text = "Завантаження PE-файла у пам’ять...";
-            _pe = await Task.Run(() => AesPeFile.Load(_exePath!), ct);
-            var scanner = new AesKeyScannerService(_pe);
+            var pe = await Task.Run(() => AesPeFile.Load(_exePath!), ct);
+            var scanner = new AesKeyScannerService(pe);
 
             var progress = new Progress<(string PatternName, int Found, long Position)>(p =>
             {
@@ -296,47 +291,8 @@ public partial class MainWindow : Window
             AesKeyScannerService.PostProcess(candidates);
             candidates = AesKeyScannerService.Deduplicate(candidates);
             StatusLabel.Text = $"Сканування завершено. Унікальних ключів: {candidates.Count}. Валідація...";
-            var toValidate = candidates.Where(c => !c.IsKnownFalsePositive && c.Entropy >= 3.3).ToList();
-
-            if (_validator != null && _validator.HasPakForValidation && toValidate.Count > 0)
-            {
-                ScanProgress.IsIndeterminate = false;
-                ScanProgress.Maximum = toValidate.Count;
-                ScanProgress.Value = 0;
-                int verified = 0;
-                int checkedCount = 0;
-
-                foreach (var c in toValidate)
-                {
-                    ct.ThrowIfCancellationRequested();
-                    var res = _validator.Validate(c);
-                    c.Verified = res.IsValid;
-                    c.VerificationNote = res.Note;
-
-                    if (res.IsValid)
-                        verified++;
-
-                    checkedCount++;
-                    ScanProgress.Value = checkedCount;
-                    StatusLabel.Text = $"Валідація... перевірено {checkedCount}/{toValidate.Count}, підтверджено {verified}";
-                }
-            }
-
-            _allRows = [.. candidates
-                .OrderByDescending(c => c.Verified)
-                .ThenByDescending(c => c.Entropy)
-                .Select(c => new AesCandidateRow(c))];
-
-            ApplyFilterAndShow();
-            sw.Stop();
-            TimingLabel.Text = FormatElapsed(sw.Elapsed);
-            int verifiedCount = _allRows.Count(r => r.VerifyTag == AesVerifyTag.Verified);
-
-            StatusLabel.Text = verifiedCount > 0
-                ? $"Готово. Підтверджених ключів: {verifiedCount} ({candidates.Count} кандидатів)"
-                : _validator != null
-                    ? $"Готово. Кандидатів: {candidates.Count}, жоден не підтверджено pak файлом"
-                    : $"Готово. Кандидатів: {candidates.Count} (без pak ключі не перевірити)";
+            ValidateCandidates(candidates, ct);
+            ShowResults(candidates, sw);
         }
         catch (OperationCanceledException)
         {
@@ -349,11 +305,8 @@ public partial class MainWindow : Window
         }
         finally
         {
-            _isScanning = false;
-            RescanButton.Content = "Сканувати";
-            RescanButton.IsEnabled = true;
-            ScanProgress.IsIndeterminate = false;
-            ScanProgress.Value = 0;
+            sw.Stop();
+            EndScan();
         }
     }
 
@@ -367,6 +320,96 @@ public partial class MainWindow : Window
         CandidatesList.ItemsSource = hasVerified && !showAll
             ? [.. _allRows.Where(r => r.VerifyTag == AesVerifyTag.Verified)]
             : _allRows.ToList();
+    }
+
+    private async Task CancelRunningScanAsync()
+    {
+        if (!_isScanning)
+            return;
+
+        _cts?.Cancel();
+        while (_isScanning) await Task.Delay(20);
+    }
+
+    private CancellationToken BeginScan(bool lockSourceButtons)
+    {
+        _cts = new CancellationTokenSource();
+        _isScanning = true;
+        RescanButton.Content = "Скасувати";
+        RescanButton.IsEnabled = true;
+        ProcessButton.IsEnabled = !lockSourceButtons;
+        DumpButton.IsEnabled = !lockSourceButtons;
+        TimingLabel.Text = "";
+        CandidatesList.ItemsSource = null;
+        ShowAllCheckBox.IsEnabled = false;
+        _allRows.Clear();
+        ScanProgress.IsIndeterminate = true;
+        ScanProgress.Value = 0;
+        return _cts.Token;
+    }
+
+    private void EndScan()
+    {
+        _isScanning = false;
+        RescanButton.Content = "Сканувати";
+        RescanButton.IsEnabled = true;
+        ProcessButton.IsEnabled = true;
+        DumpButton.IsEnabled = true;
+        ScanProgress.IsIndeterminate = false;
+        ScanProgress.Value = 0;
+    }
+
+    private void ValidateCandidates(List<AesKeyCandidate> candidates, CancellationToken ct)
+    {
+        if (_validator is not { HasPakForValidation: true })
+            return;
+
+        var toValidate = candidates
+            .Where(c => !c.IsKnownFalsePositive && c.Entropy >= AesEntropyAnalyzer.MinValidationEntropy)
+            .ToList();
+
+        if (toValidate.Count == 0)
+            return;
+
+        ScanProgress.IsIndeterminate = false;
+        ScanProgress.Maximum = toValidate.Count;
+        ScanProgress.Value = 0;
+        int verified = 0;
+        int checkedCount = 0;
+
+        foreach (var c in toValidate)
+        {
+            ct.ThrowIfCancellationRequested();
+            var res = _validator.Validate(c);
+            c.Verified = res.IsValid;
+            c.VerificationNote = res.Note;
+
+            if (res.IsValid)
+                verified++;
+
+            checkedCount++;
+            ScanProgress.Value = checkedCount;
+            StatusLabel.Text = $"Валідація... перевірено {checkedCount}/{toValidate.Count}, підтверджено {verified}";
+        }
+    }
+
+    private void ShowResults(List<AesKeyCandidate> candidates, Stopwatch sw)
+    {
+        _allRows = [.. candidates
+            .OrderByDescending(c => c.Verified)
+            .ThenByDescending(c => c.Entropy)
+            .Select(c => new AesCandidateRow(c))];
+
+        ApplyFilterAndShow();
+        sw.Stop();
+        TimingLabel.Text = FormatElapsed(sw.Elapsed);
+        int verifiedCount = _allRows.Count(r => r.VerifyTag == AesVerifyTag.Verified);
+
+        StatusLabel.Text = verifiedCount > 0
+            ? $"Готово. Підтверджених: {verifiedCount} ({candidates.Count} кандидатів)"
+            : _validator != null
+                ? $"Готово. Кандидатів: {candidates.Count}, жоден не підтверджено pak файлом"
+                : $"Готово. Кандидатів: {candidates.Count} (без pak не перевірені)";
     }
 
     private void ShowAllCheckBox_Changed(object sender, RoutedEventArgs e) => ApplyFilterAndShow();
@@ -399,8 +442,256 @@ public partial class MainWindow : Window
             StatusLabel.Text = "Скасування...";
             RescanButton.IsEnabled = false;
         }
-        else
+
+        else if (_pendingMemoryPid.HasValue)
+            _ = RunMemoryScanAsync(_pendingMemoryPid.Value, _pendingMemoryName ?? "process");
+        else if (!string.IsNullOrEmpty(_pendingDumpPath))
+            _ = RunDumpScanAsync(_pendingDumpPath);
+        else if (!string.IsNullOrEmpty(_exePath))
             _ = RunScanAndValidateAsync();
+    }
+
+    private void ProcessButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isScanning)
+            return;
+
+        var picker = new ProcessPickerWindow { Owner = this };
+
+        if (picker.ShowDialog() != true || picker.SelectedProcess == null)
+            return;
+
+        var pid = picker.SelectedProcess.Id;
+        var name = picker.SelectedProcess.Name;
+        _pendingMemoryPid = pid;
+        _pendingMemoryName = name;
+        _pendingDumpPath = null;
+
+        // Спробувати отримати шлях до .exe процесу через Process.MainModule.FileName. Працює з admin rights; без admin падає у catch — продовжуємо без auto-pak
+        string? processExePath = null;
+        try
+        {
+            using var p = Process.GetProcessById(pid);
+            processExePath = p.MainModule?.FileName;
+        }
+        catch { }
+
+        if (!string.IsNullOrEmpty(processExePath) && File.Exists(processExePath))
+        {
+            // Шлях .exe доступний — AutoLocatePak знайде pak автоматично
+            _exePath = processExePath;
+            ExePathBox.Text = ShortenPath(processExePath) + $"  [PID {pid}]";
+            ExePathBox.ToolTip = processExePath;
+            BrowsePakButton.IsEnabled = true;
+            AutoLocatePak(processExePath);
+            StatusLabel.Text = $"Процес: {name} (PID {pid}). Pak знайдено. Натисни «Сканувати».";
+        }
+        else
+        {
+            // Шлях .exe недоступний — показуємо процес, активуємо кнопки
+            ExePathBox.Text = $"[процес] {name} (PID {pid})";
+            ExePathBox.ToolTip = $"Memory scan процесу {name} (PID {pid}). Шлях .exe недоступний — вкажи pak через «...».";
+            BrowsePakButton.IsEnabled = true;
+            PakSelectorCombo.Items.Clear();
+            PakSelectorCombo.IsEnabled = false;
+            StatusLabel.Text = $"Шлях до .exe недоступний. Вкажи pak через «...» або натисни «Сканувати».";
+        }
+
+        RescanButton.IsEnabled = true;
+    }
+
+    private async Task RunMemoryScanAsync(int pid, string processName)
+    {
+        await CancelRunningScanAsync();
+        // НЕ скидати _exePath/_validator/PakPathBox/PakSelectorCombo/BrowsePakButton — вони вже встановлені ProcessButton_Click через AutoLocatePak або вручну користувачем
+        var ct = BeginScan(lockSourceButtons: true);
+        var sw = Stopwatch.StartNew();
+
+        try
+        {
+            StatusLabel.Text = $"Призупинення процесу {processName} (PID {pid}) і зчитування пам’яті...";
+
+            var memProgress = new Progress<(long bytesRead, long totalBytes)>(p =>
+            {
+                if (p.totalBytes > 0)
+                {
+                    ScanProgress.IsIndeterminate = false;
+                    ScanProgress.Maximum = p.totalBytes;
+                    ScanProgress.Value = p.bytesRead;
+                    StatusLabel.Text = $"Зчитування пам’яті... {p.bytesRead:N0}/{p.totalBytes:N0} Б";
+                }
+            });
+
+            var snapshots = await ProcessMemoryScanner.SnapshotProcessAsync(pid, memProgress, ct);
+            ct.ThrowIfCancellationRequested();
+            StatusLabel.Text = $"Пам’ять зчитана: {snapshots.Count} регіонів, {snapshots.Sum(s => s.Size):N0} Б. Сканування патернів...";
+            var allCandidates = new List<AesKeyCandidate>();
+            int regionIdx = 0;
+            foreach (var snap in snapshots)
+            {
+                ct.ThrowIfCancellationRequested();
+                regionIdx++;
+                var scanner = new AesKeyScannerService(snap);
+
+                var scanProgress = new Progress<(string PatternName, int Found, long Position)>(p =>
+                {
+                    StatusLabel.Text = $"Сканування регіону {regionIdx}/{snapshots.Count}... {p.PatternName}: +{p.Found}";
+                });
+
+                allCandidates.AddRange(await scanner.ScanAsync(scanProgress, ct));
+            }
+
+            AesKeyScannerService.PostProcess(allCandidates);
+            allCandidates = AesKeyScannerService.Deduplicate(allCandidates);
+            ValidateCandidates(allCandidates, ct);
+            ShowResults(allCandidates, sw);
+        }
+        catch (OperationCanceledException)
+        {
+            StatusLabel.Text = "Скинування скасовано.";
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            StatusLabel.Text = "Потрібні права адміністратора";
+            MessageBox.Show(this, ex.Message, "Доступ заборонено", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        catch (Exception ex)
+        {
+            StatusLabel.Text = "Помилка: " + ex.Message;
+            MessageBox.Show(this, ex.Message, "Помилка сканування", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        finally
+        {
+            sw.Stop();
+            EndScan();
+        }
+    }
+
+    private void DumpButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isScanning)
+            return;
+
+        var dlg = new OpenFileDialog
+        {
+            Title = "Обери .dmp файл (Диспетчер задач > Створити файл дампа)",
+            Filter = "Dump файли (*.dmp)|*.dmp|Усі файли|*.*",
+            CheckFileExists = true
+        };
+
+        if (!string.IsNullOrEmpty(_pendingDumpPath) && File.Exists(_pendingDumpPath))
+            dlg.InitialDirectory = Path.GetDirectoryName(_pendingDumpPath);
+
+        if (dlg.ShowDialog() == true)
+            PrepareDumpScan(dlg.FileName);
+    }
+
+    private void PrepareDumpScan(string dumpPath)
+    {
+        _pendingDumpPath = dumpPath;
+        _pendingMemoryPid = null;
+        _pendingMemoryName = null;
+
+        ExePathBox.Text = ShortenPath(dumpPath);
+        ExePathBox.ToolTip = dumpPath;
+        BrowsePakButton.IsEnabled = true;
+
+        // Спробувати знайти шлях до .exe процесу з ModuleListStream дампа
+        string? mainExePath = null;
+        try
+        {
+            mainExePath = DumpFileReader.FindMainModulePath(dumpPath);
+        }
+        catch { }
+
+        if (!string.IsNullOrEmpty(mainExePath) && File.Exists(mainExePath))
+        {
+            _exePath = mainExePath;
+            ExePathBox.Text = ShortenPath(mainExePath) + "  [.dmp]";
+            ExePathBox.ToolTip = $"Dump: {dumpPath}\nMain exe: {mainExePath}";
+            AutoLocatePak(mainExePath);
+            StatusLabel.Text = "Dump обрано. Pak знайдено автоматично. Натисни «Сканувати».";
+        }
+        else
+        {
+            _exePath = null;
+            PakPathBox.Text = "";
+            PakPathBox.ToolTip = null;
+            PakSelectorCombo.Items.Clear();
+            PakSelectorCombo.IsEnabled = false;
+            PakVersionText.Text = "";
+            PakEncryptedText.Text = "";
+            StatusLabel.Text = "Dump обрано. Вкажи pak через «...» або натисни «Сканувати».";
+        }
+
+        RescanButton.IsEnabled = true;
+    }
+
+    private async Task RunDumpScanAsync(string dumpPath)
+    {
+        await CancelRunningScanAsync();
+        var ct = BeginScan(lockSourceButtons: true);
+        var sw = Stopwatch.StartNew();
+
+        try
+        {
+            StatusLabel.Text = $"Читання дампа: {Path.GetFileName(dumpPath)}...";
+
+            // Стрімінгове читання дампа — регіони по одному через IAsyncEnumerable (фіксує помилку 2GB від File.ReadAllBytes для повних дампів)
+            var dumpProgress = new Progress<(long bytesRead, long totalBytes)>(p =>
+            {
+                if (p.totalBytes > 0)
+                {
+                    ScanProgress.IsIndeterminate = false;
+                    ScanProgress.Maximum = p.totalBytes;
+                    ScanProgress.Value = p.bytesRead;
+                    StatusLabel.Text = $"Читання дампа... {p.bytesRead:N0}/{p.totalBytes:N0} Б";
+                }
+            });
+
+            var allCandidates = new List<AesKeyCandidate>();
+            int regionIdx = 0;
+
+            await foreach (var snap in DumpFileReader.ReadDumpAsync(dumpPath, dumpProgress, ct))
+            {
+                ct.ThrowIfCancellationRequested();
+                regionIdx++;
+                var scanner = new AesKeyScannerService(snap);
+
+                var scanProgress = new Progress<(string PatternName, int Found, long Position)>(p =>
+                {
+                    StatusLabel.Text = $"Сканування регіону {regionIdx}... {p.PatternName}: +{p.Found}";
+                });
+
+                allCandidates.AddRange(await scanner.ScanAsync(scanProgress, ct));
+                // snap виходить з області видимості — byte[] може бути звільнений GC
+            }
+
+            AesKeyScannerService.PostProcess(allCandidates);
+            allCandidates = AesKeyScannerService.Deduplicate(allCandidates);
+
+            ValidateCandidates(allCandidates, ct);
+            ShowResults(allCandidates, sw);
+        }
+        catch (OperationCanceledException)
+        {
+            StatusLabel.Text = "Сканування скасовано.";
+        }
+        catch (InvalidDataException ex)
+        {
+            StatusLabel.Text = "Не .dmp файл";
+            MessageBox.Show(this, ex.Message, "Невірний формат", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        catch (Exception ex)
+        {
+            StatusLabel.Text = "Помилка: " + ex.Message;
+            MessageBox.Show(this, ex.Message, "Помилка сканування", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        finally
+        {
+            sw.Stop();
+            EndScan();
+        }
     }
 
     private void Window_DragEnter(object sender, DragEventArgs e)
@@ -420,7 +711,9 @@ public partial class MainWindow : Window
 
         if (first.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && File.Exists(first))
             SetExe(first);
-        else if (first.EndsWith(".pak", StringComparison.OrdinalIgnoreCase) && File.Exists(first) && _exePath != null)
+        else if (first.EndsWith(".dmp", StringComparison.OrdinalIgnoreCase) && File.Exists(first))
+            PrepareDumpScan(first);
+        else if (first.EndsWith(".pak", StringComparison.OrdinalIgnoreCase) && File.Exists(first) && (_exePath != null || _pendingDumpPath != null))
             SetPak(first);
     }
 }

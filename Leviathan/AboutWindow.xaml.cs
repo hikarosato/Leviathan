@@ -1,4 +1,3 @@
-#nullable enable
 using System.Diagnostics;
 using System.Reflection;
 using System.Windows;
@@ -46,6 +45,11 @@ public partial class AboutWindow : Window
 
         LstChangelog.ItemsSource = new[]
         {
+            new ChangelogEntry("1.0.1", "01.12.2026",
+            [
+                "Додано сканування пам’яті запущеного процесу.",
+                "Додано підтримку сканування дампів пам’яті Windows (.dmp).",
+            ]),
             new ChangelogEntry("1.0.0", "01.12.2026",
             [
                 "8 патернів: 4 legacy (UE 4.19–5.3) + 4 modern (UE 5.4–5.8)",

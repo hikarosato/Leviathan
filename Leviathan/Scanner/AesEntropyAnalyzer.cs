@@ -1,11 +1,10 @@
-#nullable enable
 namespace Leviathan.Scanner;
 
-/// <summary>
-/// Аналіз ентропії Шеннона по hex-символах (як в AESDumpster KeyDumpster.cpp).
-/// </summary>
+// Аналіз ентропії Шеннона по hex-символах (як в AESDumpster KeyDumpster.cpp).
 public static class AesEntropyAnalyzer
 {
+    public const double MinValidationEntropy = 3.3;
+
     public static double CalcEntropy(string keyHex)
     {
         if (string.IsNullOrEmpty(keyHex)) return 0.0;
@@ -53,7 +52,7 @@ public static class AesEntropyAnalyzer
         if (entropy >= 3.7) return EntropyTier.Green;
         if (entropy >= 3.5) return EntropyTier.Yellow;
         if (entropy >= 3.4) return EntropyTier.Red;
-        if (entropy >= 3.3) return EntropyTier.DarkRed;
+        if (entropy >= MinValidationEntropy) return EntropyTier.DarkRed;
         return EntropyTier.Gray;
     }
 }

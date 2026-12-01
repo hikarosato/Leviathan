@@ -1,13 +1,18 @@
-#nullable enable
 using System.Text;
 
 namespace Leviathan.Scanner;
 
-/// <summary>
-/// Парсер PE-файла (Windows x64). Завантажує секції .text + .rdata, будує
-/// мапу VA ↔ file-offset для RIP-відносної адресації.
-/// </summary>
-public sealed class AesPeFile : IDisposable
+/// Спільний інтерфейс для джерел байтів: PE-файл на диску або знімок пам’яті процесу. Дозволяє працювати як з .exe, так і з дампом.
+public interface IBinarySource
+{
+    byte[] RawBuffer { get; }
+    IEnumerable<AesPeSection> ScannableSections { get; }
+    ulong FileOffsetToVa(long fileOffset);
+    long VaToFileOffset(ulong va);
+}
+
+// Парсер PE-файла (Windows x64). Завантажує секції .text + .rdata, будує мапу VA ↔ file-offset для RIP-відносної адресації.
+public sealed class AesPeFile : IBinarySource, IDisposable
 {
     public byte[] RawBuffer { get; }
     public long Size => RawBuffer.Length;

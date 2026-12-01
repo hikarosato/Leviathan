@@ -1,17 +1,17 @@
-#nullable enable
 namespace Leviathan.Scanner;
 
-// Головний сканер. Застосовує усі патерни до PE-бінарника, зчитує кандидати, обчислює ентропію, відкидає відомі false positives. Підтримує async-сканування з IProgress для UI.
-public sealed class AesKeyScannerService(AesPeFile pe, IReadOnlyList<AesPattern>? patterns = null)
+// Головний сканер. Застосовує усі патерни до бінарника, зчитує кандидати, обчислює ентропію, відкидає відомі false positives.
+// Підтримує async-сканування з IProgress для UI. Працює з будь-яким IBinarySource: AesPeFile (з диска) або AesMemorySnapshot (з пам’яті процесу).
+public sealed class AesKeyScannerService(IBinarySource source, IReadOnlyList<AesPattern>? patterns = null)
 {
-    private readonly AesPeFile _pe = pe ?? throw new ArgumentNullException(nameof(pe));
+    private readonly IBinarySource _source = source ?? throw new ArgumentNullException(nameof(source));
     private readonly IReadOnlyList<AesPattern> _patterns = patterns ?? AesPatterns.All;
 
     // Синхронне сканування. Повертає всіх кандидатів.
     public List<AesKeyCandidate> Scan(IProgress<(string PatternName, int Found, long Position)>? progress = null, CancellationToken ct = default)
     {
         var results = new List<AesKeyCandidate>();
-        var buffer = _pe.RawBuffer;
+        var buffer = _source.RawBuffer;
 
         foreach (var pat in _patterns)
         {
@@ -19,7 +19,7 @@ public sealed class AesKeyScannerService(AesPeFile pe, IReadOnlyList<AesPattern>
             var matcher = PatternMatcher.Compile(pat.Pattern);
             int found = 0;
 
-            foreach (var sec in _pe.ScannableSections)
+            foreach (var sec in _source.ScannableSections)
             {
                 ct.ThrowIfCancellationRequested();
                 long start = sec.PointerToRawData;
@@ -50,8 +50,6 @@ public sealed class AesKeyScannerService(AesPeFile pe, IReadOnlyList<AesPattern>
 
     private AesKeyCandidate? ExtractCandidate(AesPattern pat, long matchOff, AesPeSection section)
     {
-        var buffer = _pe.RawBuffer;
-
         return pat.Type switch
         {
             PatternType.StackDword or PatternType.StackQword => ExtractStackKey(pat, matchOff, section),
@@ -62,7 +60,7 @@ public sealed class AesKeyScannerService(AesPeFile pe, IReadOnlyList<AesPattern>
 
     private AesKeyCandidate? ExtractStackKey(AesPattern pat, long matchOff, AesPeSection section)
     {
-        var buffer = _pe.RawBuffer;
+        var buffer = _source.RawBuffer;
         if (pat.KeyOffsets.Length == 0) return null;
         int chunk = pat.KeyChunkSize;
         int totalNeeded = pat.KeyOffsets[^1] + chunk;
@@ -83,20 +81,20 @@ public sealed class AesKeyScannerService(AesPeFile pe, IReadOnlyList<AesPattern>
             KeyBytes = keyBytes,
             MatchOffset = matchOff,
             PatternName = pat.Name,
-            VirtualAddress = _pe.FileOffsetToVa(matchOff),
+            VirtualAddress = _source.FileOffsetToVa(matchOff),
             FromRdataSection = !section.IsExecutable
         };
     }
 
     private AesKeyCandidate? ExtractRipRelativeKey(AesPattern pat, long matchOff, AesPeSection section)
     {
-        var buffer = _pe.RawBuffer;
+        var buffer = _source.RawBuffer;
         if (pat.RipDisplacementOffsets is null || pat.RipInstructionEndOffsets is null)
             return null;
         if (pat.RipDisplacementOffsets.Length != pat.RipInstructionEndOffsets.Length)
             return null;
 
-        ulong matchVa = _pe.FileOffsetToVa(matchOff);
+        ulong matchVa = _source.FileOffsetToVa(matchOff);
         if (matchVa == 0) return null;
 
         var keyBytes = new byte[32];
@@ -111,7 +109,7 @@ public sealed class AesKeyScannerService(AesPeFile pe, IReadOnlyList<AesPattern>
             int disp32 = BitConverter.ToInt32(buffer, (int)(matchOff + dispOff));
 
             ulong targetVa = matchVa + (ulong)instrEnd + (ulong)(long)disp32;
-            long targetFileOff = _pe.VaToFileOffset(targetVa);
+            long targetFileOff = _source.VaToFileOffset(targetVa);
             if (targetFileOff < 0) return null;
 
             int readSize = pat.RipReadSize;

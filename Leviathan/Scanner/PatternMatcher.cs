@@ -1,4 +1,3 @@
-#nullable enable
 namespace Leviathan.Scanner;
 
 /// <summary>

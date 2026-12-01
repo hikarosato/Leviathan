@@ -25,7 +25,8 @@
                                     <Run FontWeight="SemiBold">Unreal Engine 4.19-5.8</Run>. Автоматично знаходить
                                     <Run FontWeight="SemiBold">pak</Run> файли та валідує кандидатів через
                                     <Run FontWeight="SemiBold">AES-256-ECB</Run> дешифрування заголовку
-                                    <Run FontWeight="SemiBold">pak</Run>-індекса.
+                                    <Run FontWeight="SemiBold">pak</Run>-індекса. Підтримується сканування процесів і дампів пам’яті
+                                    <Run FontWeight="SemiBold">dmp</Run>.
                                 </Paragraph>
                             </FlowDocument>
                         </RichTextBox>
@@ -99,6 +100,18 @@
                         </TextBlock>
 
                         <Separator Margin="0,10" Background="{DynamicResource BorderBrush}"/>
+                        
+                        <TextBlock Text="Сканування процесу" FontWeight="SemiBold" Margin="0,8,0,6" Foreground="{DynamicResource TextForegroundBrush}"/>
+                        <TextBlock TextWrapping="Wrap" Margin="0,0,0,12" Foreground="{DynamicResource TextForegroundBrush}">
+                            Кнопка «Процес...» відкриває вікно вибору запущеного процесу. Призупиняє процес через NtSuspendProcess, зчитує всі committed memory regions (VirtualQueryEx + ReadProcessMemory), відновлює процес. Вимагає права адміністратора. Якщо процес відкритий з admin rights — автоматично отримує шлях до .exe процесу (Process.MainModule.FileName) і знаходить pak через AutoLocatePak, після чого ключі перевіряються через AES-256-ECB.
+                        </TextBlock>
+
+                        <TextBlock Text="Сканування дампів (.dmp файл)" FontWeight="SemiBold" Margin="0,8,0,6" Foreground="{DynamicResource TextForegroundBrush}"/>
+                        <TextBlock TextWrapping="Wrap" Margin="0,0,0,12" Foreground="{DynamicResource TextForegroundBrush}">
+                            Кнопка «Дамп...» відкриває .dmp файл, створений через Диспетчер задач → «Створити файл дампа». Парсинг Windows minidump формату: MemoryListStream (невеликі дампи) та Memory64ListStream (повні дампи з усією пам’яттю процесу). ModuleListStream дає шлях до головного .exe процесу — звідти AutoLocatePak знаходить pak автоматично.
+                        </TextBlock>
+
+                        <Separator Margin="0,4" Background="{DynamicResource BorderBrush}"/>
 
                         <TextBlock Text="Обмеження" FontWeight="SemiBold" Margin="0,8,0,6" Foreground="{DynamicResource TextForegroundBrush}"/>
                         <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextForegroundBrush}">

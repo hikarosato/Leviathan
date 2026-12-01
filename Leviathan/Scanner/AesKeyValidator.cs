@@ -1,4 +1,3 @@
-#nullable enable
 using Org.BouncyCastle.Crypto.Engines;
 using Org.BouncyCastle.Crypto.Parameters;
 
@@ -33,6 +32,7 @@ public sealed class AesKeyValidator
 
     public bool HasPakForValidation => _pakTail != null && _indexFirstBlock != null;
     public AesPakInfo Info => _pakInfo;
+    public const string NoPakNote = "Pak не надано для валідації.";
 
     public AesKeyValidator()
     {
@@ -111,7 +111,7 @@ public sealed class AesKeyValidator
     public AesValidationResult Validate(AesKeyCandidate candidate)
     {
         if (!HasPakForValidation)
-            return new AesValidationResult(false, "Pak не надано для валідації.");
+            return new AesValidationResult(false, NoPakNote);
 
         if (!_pakInfo.IsValid)
             return new AesValidationResult(false, "Pak не розпарсено (немає magic).");
