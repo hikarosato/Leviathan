@@ -2,6 +2,7 @@
 
 Інструмент для пошуку AES-256 ключ шифрування pak-файлів у виконуваному файлі гри на Unreal Engine з перевіркою знайдених ключів на самому `.pak` файлі.
 Пошук сигнатур базується на [AESDumpster](https://github.com/GHFear/AESDumpster) від GHFear, але доповнений автоматичною валідацією, пошуком pak-файлів та графічним інтерфейсом.
+<img width="934" height="779" alt="OOYjJQcam6" src="https://github.com/user-attachments/assets/ee105e42-c510-4a67-bb07-349050fd9648" />
 
 ## Можливості
 
