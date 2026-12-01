@@ -1,0 +1,151 @@
+<Window x:Class="Leviathan.AboutWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Про програму" Width="600" Height="330" MinWidth="600" MinHeight="330" WindowStartupLocation="CenterOwner" ResizeMode="CanResizeWithGrip"
+        ShowInTaskbar="False" Background="{DynamicResource WindowBackgroundBrush}">
+    <Grid Margin="5">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" HorizontalAlignment="Center" Margin="0,0,0,8">
+            <TextBlock Text="Leviathan" FontSize="20" FontWeight="Bold" HorizontalAlignment="Center" Foreground="{DynamicResource TextForegroundBrush}"/>
+            <TextBlock x:Name="TxtVersion" FontSize="12" HorizontalAlignment="Center" Foreground="{DynamicResource TextForegroundBrush}" Opacity="0.7"/>
+        </StackPanel>
+
+        <TabControl Grid.Row="1">
+            <TabItem Header="Інформація">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="8">
+                    <StackPanel>
+                        <RichTextBox IsReadOnly="True" BorderThickness="0" Margin="-5,-3,-5,0" Foreground="{DynamicResource TextForegroundBrush}" 
+                                     IsHitTestVisible="False" Background="Transparent">
+                            <FlowDocument Background="Transparent">
+                                <Paragraph LineHeight="20">
+                                    <Run FontWeight="SemiBold">Leviathan</Run> — інструмент для пошуку
+                                    <Run FontWeight="SemiBold">AES</Run> ключів у виконуваних файлах ігор на
+                                    <Run FontWeight="SemiBold">Unreal Engine 4.19-5.8</Run>. Автоматично знаходить
+                                    <Run FontWeight="SemiBold">pak</Run> файли та валідує кандидатів через
+                                    <Run FontWeight="SemiBold">AES-256-ECB</Run> дешифрування заголовку
+                                    <Run FontWeight="SemiBold">pak</Run>-індекса.
+                                </Paragraph>
+                            </FlowDocument>
+                        </RichTextBox>
+                        <Separator Margin="0,10" Background="{DynamicResource BorderBrush}"/>
+                        <Grid Margin="0,8,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="100"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <TextBlock Grid.Row="0" Grid.Column="0" Text="Автор:" FontWeight="SemiBold" Foreground="{DynamicResource TextForegroundBrush}" Margin="0,2"/>
+                            <TextBlock Grid.Row="0" Grid.Column="1" Text="Hikaro/Галицький Розбишака" Foreground="{DynamicResource TextForegroundBrush}" Margin="0,2"/>
+                            <TextBlock Grid.Row="2" Grid.Column="0" Text="Платформа:" FontWeight="SemiBold" Foreground="{DynamicResource TextForegroundBrush}" Margin="0,2"/>
+                            <TextBlock Grid.Row="2" Grid.Column="1" Text=".NET 10 · WPF" Foreground="{DynamicResource TextForegroundBrush}" Margin="0,2"/>
+                            <TextBlock Grid.Row="3" Grid.Column="0" Text="Базується на:" FontWeight="SemiBold" Foreground="{DynamicResource TextForegroundBrush}" Margin="0,2"/>
+                            <TextBlock Grid.Row="3" Grid.Column="1" Foreground="{DynamicResource TextForegroundBrush}" Margin="0,2">
+                                <Hyperlink NavigateUri="https://github.com/GHFear/AESDumpster" RequestNavigate="Hyperlink_RequestNavigate"
+                                           Foreground="{DynamicResource DataGridSelectionBrush}">
+                                    AESDumpster by GHFear
+                                </Hyperlink>
+                            </TextBlock>
+                            <TextBlock Grid.Row="4" Grid.Column="0" Text="AES-бібліотека:" FontWeight="SemiBold" Foreground="{DynamicResource TextForegroundBrush}" Margin="0,2"/>
+                            <TextBlock Grid.Row="4" Grid.Column="1" Foreground="{DynamicResource TextForegroundBrush}" Margin="0,2">
+                                <Hyperlink NavigateUri="https://www.bouncycastle.org/" RequestNavigate="Hyperlink_RequestNavigate"
+                                           Foreground="{DynamicResource DataGridSelectionBrush}">
+                                    BouncyCastle.Cryptography
+                                </Hyperlink>
+                                 — AES-256-ECB для валідації pak-індекса.
+                            </TextBlock>
+                        </Grid>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <TabItem Header="Патерни">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="8">
+                    <StackPanel>
+                        <TextBlock Text="Класичні патерни (UE 4.19–5.3)" FontWeight="SemiBold" Margin="0,0,0,6" Foreground="{DynamicResource TextForegroundBrush}"/>
+                        <TextBlock TextWrapping="Wrap" Margin="0,0,0,12" Foreground="{DynamicResource TextForegroundBrush}">
+                            4 сигнатури AESDumpster 1.2.5: 8× mov dword ptr [reg+disp], imm32 з ключем у безпосередніх значеннях.
+                            Включає відомі behavior-особливості (reversed-dword offset у Pattern 3, 4-байтний offset-баг у Pattern 0).
+                        </TextBlock>
+
+                        <TextBlock Text="Сучасні патерни (UE 5.4–5.8)" FontWeight="SemiBold" Margin="0,0,0,6" Foreground="{DynamicResource TextForegroundBrush}"/>
+                        <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextForegroundBrush}">
+                            <Run FontWeight="SemiBold">Pattern 5:</Run> 4× mov rax, imm64 + mov [rsp+disp8], rax — 60 байт, imm64 у immediate значеннях.
+                        </TextBlock>
+                        <TextBlock TextWrapping="Wrap" Margin="0,4,0,0" Foreground="{DynamicResource TextForegroundBrush}">
+                            <Run FontWeight="SemiBold">Pattern 6:</Run> 4× mov rax, imm64 + mov [rsp+disp32], rax — для стекових зсувів > 127.
+                        </TextBlock>
+                        <TextBlock TextWrapping="Wrap" Margin="0,4,0,0" Foreground="{DynamicResource TextForegroundBrush}">
+                            <Run FontWeight="SemiBold">Pattern 7:</Run> 2× movdqu xmm0, [rip+disp32] + movdqu [rsp], xmm0 — ключ у .rdata, RIP-відносна адресація.
+                        </TextBlock>
+                        <TextBlock TextWrapping="Wrap" Margin="0,4,0,12" Foreground="{DynamicResource TextForegroundBrush}">
+                            <Run FontWeight="SemiBold">Pattern 8:</Run> lea rax, [rip+disp32] + ланцюжок mov rcx,[rax+off]; mov [rsi+off],rcx × 4 — 32-байтний ключ у .rdata.
+                        </TextBlock>
+
+                        <Separator Margin="0,4" Background="{DynamicResource BorderBrush}"/>
+
+                        <TextBlock Text="Валідація" FontWeight="SemiBold" Margin="0,8,0,6" Foreground="{DynamicResource TextForegroundBrush}"/>
+                        <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextForegroundBrush}">
+                            Кожен кандидат перевіряється через AES-256-ECB дешифрування перших 16 байт pak-індекса.
+                            Якщо розшифрований блок виглядає як FString (int32 LE довжина ∈ [1..256] + читабельні ASCII), ключ позначається
+                            <Run FontWeight="SemiBold" Foreground="{DynamicResource TranslationMemoryIconForegroundBrush}">Підтвердженим</Run>.
+                        </TextBlock>
+
+                        <Separator Margin="0,10" Background="{DynamicResource BorderBrush}"/>
+
+                        <TextBlock Text="Обмеження" FontWeight="SemiBold" Margin="0,8,0,6" Foreground="{DynamicResource TextForegroundBrush}"/>
+                        <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextForegroundBrush}">
+                            Не працюватиме, якщо .exe запакований (Denuvo, VMProtect, custom packer), має обфускований XOR-маскою ключ, або ключ генерується динамічно через FCoreDelegates::GetPakEncryptionKeyDelegate (RPC/сервіс).
+                            У таких випадках використовуйте breakpoint на FAES::DecryptData у x64dbg/IDA, зчитайте 32 байти з регістра/стеку.
+                        </TextBlock>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <TabItem Header="Ліцензія">
+                <TextBox IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" BorderThickness="0" Background="Transparent" 
+                         Foreground="{DynamicResource TextForegroundBrush}" FontFamily="Consolas" FontSize="11" Padding="8" x:Name="TxtLicense"/>
+            </TabItem>
+
+            <TabItem Header="Історія змін">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="8">
+                    <ItemsControl x:Name="LstChangelog">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel Margin="4,6,4,2">
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                        <TextBlock Text="{Binding Version}" FontWeight="Bold" FontSize="13" Foreground="{DynamicResource TextForegroundBrush}"/>
+                                        <TextBlock Text="{Binding Date}" FontSize="11" Opacity="0.5" Margin="8,1,0,0" VerticalAlignment="Bottom" 
+                                                   Foreground="{DynamicResource TextForegroundBrush}"/>
+                                    </StackPanel>
+                                    <ItemsControl ItemsSource="{Binding Changes}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Grid Margin="0,1">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                        <ColumnDefinition Width="*"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Grid.Column="0" Text="—" Opacity="0.5" Margin="4,0,6,0" Foreground="{DynamicResource TextForegroundBrush}"/>
+                                                    <TextBlock Grid.Column="1" Text="{Binding}" TextWrapping="Wrap" Foreground="{DynamicResource TextForegroundBrush}"/>
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <Separator Margin="0,8,0,0" Background="{DynamicResource BorderBrush}"/>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </TabItem>
+        </TabControl>
+    </Grid>
+</Window>
