@@ -65,7 +65,7 @@ Leviathan 1.0.2 повністю векторизований:
 
 ## Історія змін
 
-- **1.0.2**: векторизований сканер патернів (FastPatternScan з SIMD `Vector128`/`256`/`512`), multi-region `UnifiedMemorySource` (фікс Modern7/8 у режимах «Процес»/«Дамп»), фільтр `MEM_IMAGE`, async валідація, byte-ентропія на 256-bin гістограмі, індикатор CPU-інструкцій, фікс `MINIDUMP_MODULE` offset, опціональний `ShiftOrMatcher`. Виграш 20–26×. Детально — [CHANGELOG.md](CHANGELOG.md).
+- **1.0.2**: векторизований сканер патернів (FastPatternScan з SIMD `Vector128`/`256`/`512`), multi-region `UnifiedMemorySource` (фікс Modern7/8 у режимах «Процес»/«Дамп»), фільтр `MEM_IMAGE`, async валідація, byte-ентропія на 256-bin гістограмі, індикатор CPU-інструкцій, фікс `MINIDUMP_MODULE` offset, опціональний `ShiftOrMatcher`. Виграш 20–26×.
 - **1.0.1**: додано сканування пам'яті запущеного процесу та дампів пам'яті Windows (`.dmp`).
 - **1.0.0**: 8 сигнатур (4 legacy + 4 modern), RIP-відносна адресація для ключів у `.rdata`, AES-256-ECB валідація через BouncyCastle.
 
