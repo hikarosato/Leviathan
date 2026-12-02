@@ -6,6 +6,7 @@
 **Leviathan** — інструмент для пошуку AES-256 ключа шифрування `.pak`-файлів у іграх на Unreal Engine. Ключ шукається в `.exe`, у пам'яті запущеного процесу або в `.dmp`-дампі, а знайдені кандидати перевіряються на справжньому `.pak`.
 
 Пошук сигнатур базується на [AESDumpster](https://github.com/GHFear/AESDumpster) від GHFear, але доповнений автоматичною валідацією, пошуком `.pak`-файлів, скануванням пам'яті, векторизованим SIMD-сканером та графічним інтерфейсом.
+<p align="center"><img width="934" height="492" alt="D38D4TCsVI" src="https://github.com/user-attachments/assets/98f69c5b-0ac2-4a8a-907c-3e9896ca146c"/></p>
 
 ## Можливості
 
