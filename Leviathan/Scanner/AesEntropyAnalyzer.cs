@@ -1,36 +1,60 @@
 namespace Leviathan.Scanner;
 
-// Аналіз ентропії Шеннона по hex-символах (як в AESDumpster KeyDumpster.cpp).
+// Аналіз ентропії Шеннона.
+// CalcByteEntropy рахує частоти 256 можливих байтів у 32-байтному ключі.
+// Макс. можлива ентропія = log2(32) ≈ 5.0 біт (32 distinct значень).
+// Реальні AES-ключі: ~4.5–5.0. False positive типу 0AD7633F (4 байти × 8 разів): ~2.0.
+// Чіткіша класифікація: Green/Yellow/Red/DarkRed межі розставлені в новому діапазоні.
 public static class AesEntropyAnalyzer
 {
-    public const double MinValidationEntropy = 3.3;
+    // Нові пороги (byte-ентропія, макс. ~5.0):
+    //  4.60 — висока ентропія, майже напевно справжній ключ
+    //  4.30 — середня, можливо справжній
+    //  4.10 — низька, схоже false positive
+    //  3.80 — дуже низька, майже напевно false positive
+    //  <  3.80 — невизначено (біло-сірий)
+    public const double MinValidationEntropy = 3.80;
 
-    public static double CalcEntropy(string keyHex)
+    // Нова byte-ентропія по 256-bin гістограмі. Скалярна реалізація: 32 байти — замало для SIMD окупності.
+    public static double CalcByteEntropy(ReadOnlySpan<byte> bytes)
     {
-        if (string.IsNullOrEmpty(keyHex)) return 0.0;
-        var freq = new Dictionary<char, int>();
-        foreach (char c in keyHex)
-        {
-            freq.TryGetValue(c, out int n);
-            freq[c] = n + 1;
-        }
-        double len = keyHex.Length;
+        if (bytes.Length == 0) return 0.0;
+
+        // stackalloc щоб уникнути heap-allocation на 256 ints (1 KB)
+        Span<int> freq = stackalloc int[256];
+        freq.Clear();
+
+        foreach (byte b in bytes)
+            freq[b]++;
+
+        double len = bytes.Length;
         double infoContent = 0.0;
-        foreach (var pair in freq)
+
+        for (int i = 0; i < 256; i++)
         {
-            double p = pair.Value / len;
-            infoContent += p * (Math.Log(p) / Math.Log(2));
+            if (freq[i] == 0)
+                continue;
+
+            double p = freq[i] / len;
+            infoContent += p * Math.Log2(p);
         }
         return -infoContent;
     }
 
+    // Перевантаження для byte[]
+    public static double CalcByteEntropy(byte[] bytes)
+    {
+        return bytes is null ? 0.0 : CalcByteEntropy((ReadOnlySpan<byte>)bytes);
+    }
+
     public static double[] ComputeEntropies(IEnumerable<AesKeyCandidate> candidates)
-        => [.. candidates.Select(c => CalcEntropy(c.KeyHex))];
+        => [.. candidates.Select(c => CalcByteEntropy(c.KeyBytes))];
 
     public static (double MaxEntropy, IReadOnlyList<int> Indices) FindMaxElements(IReadOnlyList<double> values)
     {
         double currentMax = double.NegativeInfinity;
         var indices = new List<int>();
+
         for (int i = 0; i < values.Count; i++)
         {
             if (values[i] > currentMax)
@@ -49,9 +73,9 @@ public static class AesEntropyAnalyzer
 
     public static EntropyTier Classify(double entropy)
     {
-        if (entropy >= 3.7) return EntropyTier.Green;
-        if (entropy >= 3.5) return EntropyTier.Yellow;
-        if (entropy >= 3.4) return EntropyTier.Red;
+        if (entropy >= 4.60) return EntropyTier.Green;
+        if (entropy >= 4.30) return EntropyTier.Yellow;
+        if (entropy >= 4.10) return EntropyTier.Red;
         if (entropy >= MinValidationEntropy) return EntropyTier.DarkRed;
         return EntropyTier.Gray;
     }

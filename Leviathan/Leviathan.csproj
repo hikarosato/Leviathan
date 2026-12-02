@@ -9,7 +9,7 @@
     <LangVersion>latest</LangVersion>
     <RootNamespace>Leviathan</RootNamespace>
     <AssemblyName>Leviathan</AssemblyName>
-    <Version>1.0.1</Version>
+    <Version>1.0.2</Version>
     <Company>Hikaro</Company>
     <Product>Leviathan</Product>
     <Description>Сканер AES ключів для Unreal Engine ігор.</Description>

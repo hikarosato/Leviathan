@@ -103,12 +103,31 @@
                         
                         <TextBlock Text="Сканування процесу" FontWeight="SemiBold" Margin="0,8,0,6" Foreground="{DynamicResource TextForegroundBrush}"/>
                         <TextBlock TextWrapping="Wrap" Margin="0,0,0,12" Foreground="{DynamicResource TextForegroundBrush}">
-                            Кнопка «Процес...» відкриває вікно вибору запущеного процесу. Призупиняє процес через NtSuspendProcess, зчитує всі committed memory regions (VirtualQueryEx + ReadProcessMemory), відновлює процес. Вимагає права адміністратора. Якщо процес відкритий з admin rights — автоматично отримує шлях до .exe процесу (Process.MainModule.FileName) і знаходить pak через AutoLocatePak, після чого ключі перевіряються через AES-256-ECB.
+                            Кнопка «Процес...» відкриває вікно вибору запущеного процесу. Призупиняє процес через NtSuspendProcess,
+                            зчитує лише <Run FontWeight="SemiBold">MEM_IMAGE</Run> регіони (завантажені PE-образи: EXE + DLL, ~200–500 MiB
+                            замість 4–8 GiB committed), відновлює процес.
+                            <Run FontWeight="SemiBold">UnifiedMemorySource</Run> з cross-region VA-resolution дозволяє Modern7/8 знайти ключ
+                            у .rdata навіть коли код у .text — різні MEMORY_BASIC_INFORMATION регіони з різним захистом.
                         </TextBlock>
 
                         <TextBlock Text="Сканування дампів (.dmp файл)" FontWeight="SemiBold" Margin="0,8,0,6" Foreground="{DynamicResource TextForegroundBrush}"/>
                         <TextBlock TextWrapping="Wrap" Margin="0,0,0,12" Foreground="{DynamicResource TextForegroundBrush}">
-                            Кнопка «Дамп...» відкриває .dmp файл, створений через Диспетчер задач → «Створити файл дампа». Парсинг Windows minidump формату: MemoryListStream (невеликі дампи) та Memory64ListStream (повні дампи з усією пам’яттю процесу). ModuleListStream дає шлях до головного .exe процесу — звідти AutoLocatePak знаходить pak автоматично.
+                            Кнопка «Дамп...» відкриває .dmp файл, створений через Диспетчер задач → «Створити файл дампа».
+                            Парсинг Windows minidump формату: MemoryListStream (невеликі дампи) та Memory64ListStream (повні дампи з усією пам’яттю процесу).
+                            Усі регіони головного модуля завантажуються у
+                            <Run FontWeight="SemiBold">UnifiedMemorySource</Run> для cross-region VA-resolution Modern7/8.
+                        </TextBlock>
+
+                        <Separator Margin="0,4" Background="{DynamicResource BorderBrush}"/>
+
+                        <TextBlock Text="Прискорення SIMD" FontWeight="SemiBold" Margin="0,8,0,6" Foreground="{DynamicResource TextForegroundBrush}"/>
+                        <TextBlock TextWrapping="Wrap" Margin="0,0,0,12" Foreground="{DynamicResource TextForegroundBrush}">
+                            Сканер патернів автоматично використовує найвищий доступний рівень векторизації:
+                            <Run FontWeight="SemiBold">AVX-512BW</Run> (Ice Lake+/Zen 4+, 64 байт/інстр.) →
+                            <Run FontWeight="SemiBold">AVX2</Run> (Haswell 2013+, 32 байт/інстр.) →
+                            <Run FontWeight="SemiBold">SSE2</Run> (baseline x86-64, 16 байт/інстр.) → скалярний fallback.
+                            Групування 8 патернів у 4 групи за спільним якорем зменшує проходи буфером.
+                            <Run FontWeight="SemiBold">FrozenDictionary</Run> кеш CompiledPattern після першого скану.
                         </TextBlock>
 
                         <Separator Margin="0,4" Background="{DynamicResource BorderBrush}"/>

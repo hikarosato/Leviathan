@@ -74,6 +74,25 @@ public partial class MainWindow : Window
 
         if (!string.IsNullOrEmpty(exePath) && File.Exists(exePath))
             SetExe(exePath);
+
+        UpdateCpuFeatureIndicators();
+    }
+
+    private void UpdateCpuFeatureIndicators()
+    {
+        var green = new SolidColorBrush(Color.FromRgb(0x4C, 0xAF, 0x50));
+        green.Freeze();
+        var red = new SolidColorBrush(Color.FromRgb(0xF4, 0x43, 0x36));
+        red.Freeze();
+
+        CpuFeatSse2.Background = CpuFeatures.HasSse2 ? green : red;
+        CpuFeatSsse3.Background = CpuFeatures.HasSsse3 ? green : red;
+        CpuFeatAvx2.Background = CpuFeatures.HasAvx2 ? green : red;
+        CpuFeatAvx512Bw.Background = CpuFeatures.HasAvx512BW ? green : red;
+        CpuFeatBmi2.Background = CpuFeatures.HasBmi2 ? green : red;
+        CpuFeatPopcnt.Background = CpuFeatures.HasPopcnt ? green : red;
+
+        Title = $"Leviathan 1.0.2 · {CpuFeatures.Summary}";
     }
 
     private void SetExe(string path)
@@ -291,7 +310,7 @@ public partial class MainWindow : Window
             AesKeyScannerService.PostProcess(candidates);
             candidates = AesKeyScannerService.Deduplicate(candidates);
             StatusLabel.Text = $"Сканування завершено. Унікальних ключів: {candidates.Count}. Валідація...";
-            ValidateCandidates(candidates, ct);
+            await ValidateCandidatesAsync(candidates, ct);
             ShowResults(candidates, sw);
         }
         catch (OperationCanceledException)
@@ -359,7 +378,7 @@ public partial class MainWindow : Window
         ScanProgress.Value = 0;
     }
 
-    private void ValidateCandidates(List<AesKeyCandidate> candidates, CancellationToken ct)
+    private async Task ValidateCandidatesAsync(List<AesKeyCandidate> candidates, CancellationToken ct)
     {
         if (_validator is not { HasPakForValidation: true })
             return;
@@ -374,23 +393,36 @@ public partial class MainWindow : Window
         ScanProgress.IsIndeterminate = false;
         ScanProgress.Maximum = toValidate.Count;
         ScanProgress.Value = 0;
+
+        var progress = new Progress<(int Checked, int Verified)>(p =>
+        {
+            ScanProgress.Value = p.Checked;
+            StatusLabel.Text = $"Валідація... перевірено {p.Checked}/{toValidate.Count}, підтверджено {p.Verified}";
+        });
+
+        var iprogress = (IProgress<(int, int)>)progress;
+        var validator = _validator;
         int verified = 0;
         int checkedCount = 0;
 
-        foreach (var c in toValidate)
+        await Task.Run(() =>
         {
-            ct.ThrowIfCancellationRequested();
-            var res = _validator.Validate(c);
-            c.Verified = res.IsValid;
-            c.VerificationNote = res.Note;
+            foreach (var c in toValidate)
+            {
+                ct.ThrowIfCancellationRequested();
+                var res = validator.Validate(c);
+                c.Verified = res.IsValid;
+                c.VerificationNote = res.Note;
 
-            if (res.IsValid)
-                verified++;
+                if (res.IsValid)
+                    Interlocked.Increment(ref verified);
 
-            checkedCount++;
-            ScanProgress.Value = checkedCount;
-            StatusLabel.Text = $"Валідація... перевірено {checkedCount}/{toValidate.Count}, підтверджено {verified}";
-        }
+                checkedCount++;
+
+                if (checkedCount % 5 == 0 || checkedCount == toValidate.Count)
+                    iprogress.Report((checkedCount, verified));
+            }
+        }, ct);
     }
 
     private void ShowResults(List<AesKeyCandidate> candidates, Stopwatch sw)
@@ -522,28 +554,22 @@ public partial class MainWindow : Window
                 }
             });
 
-            var snapshots = await ProcessMemoryScanner.SnapshotProcessAsync(pid, memProgress, ct);
+            // SnapshotProcessAsync повертає UnifiedMemorySource (лише MEM_IMAGE регіони).
+            // Multi-region FastPatternScan паралелить по (group × region × chunk) одразу. Modern7/8 cross-region RIP-relative працює через TryResolveVa.
+            var source = await ProcessMemoryScanner.SnapshotProcessAsync(pid, memProgress, ct);
             ct.ThrowIfCancellationRequested();
-            StatusLabel.Text = $"Пам’ять зчитана: {snapshots.Count} регіонів, {snapshots.Sum(s => s.Size):N0} Б. Сканування патернів...";
-            var allCandidates = new List<AesKeyCandidate>();
-            int regionIdx = 0;
-            foreach (var snap in snapshots)
+            StatusLabel.Text = $"Пам’ять зчитана: {source.Regions.Count} регіонів MEM_IMAGE, {source.Size:N0} Б. Сканування патернів...";
+            var scanner = new AesKeyScannerService(source);
+
+            var scanProgress = new Progress<(string PatternName, int Found, long Position)>(p =>
             {
-                ct.ThrowIfCancellationRequested();
-                regionIdx++;
-                var scanner = new AesKeyScannerService(snap);
+                StatusLabel.Text = $"Сканування пам’яті... {p.PatternName}: знайдено {p.Found} збігів";
+            });
 
-                var scanProgress = new Progress<(string PatternName, int Found, long Position)>(p =>
-                {
-                    StatusLabel.Text = $"Сканування регіону {regionIdx}/{snapshots.Count}... {p.PatternName}: +{p.Found}";
-                });
-
-                allCandidates.AddRange(await scanner.ScanAsync(scanProgress, ct));
-            }
-
+            var allCandidates = await scanner.ScanAsync(scanProgress, ct);
             AesKeyScannerService.PostProcess(allCandidates);
             allCandidates = AesKeyScannerService.Deduplicate(allCandidates);
-            ValidateCandidates(allCandidates, ct);
+            await ValidateCandidatesAsync(allCandidates, ct);
             ShowResults(allCandidates, sw);
         }
         catch (OperationCanceledException)
@@ -637,7 +663,6 @@ public partial class MainWindow : Window
         {
             StatusLabel.Text = $"Читання дампа: {Path.GetFileName(dumpPath)}...";
 
-            // Стрімінгове читання дампа — регіони по одному через IAsyncEnumerable (фіксує помилку 2GB від File.ReadAllBytes для повних дампів)
             var dumpProgress = new Progress<(long bytesRead, long totalBytes)>(p =>
             {
                 if (p.totalBytes > 0)
@@ -649,28 +674,20 @@ public partial class MainWindow : Window
                 }
             });
 
-            var allCandidates = new List<AesKeyCandidate>();
-            int regionIdx = 0;
+            var source = await DumpFileReader.ReadDumpUnifiedAsync(dumpPath, dumpProgress, ct);
+            ct.ThrowIfCancellationRequested();
+            StatusLabel.Text = $"Дамп зчитано: {source.Regions.Count} регіонів, {source.Size:N0} Б. Сканування патернів...";
+            var scanner = new AesKeyScannerService(source);
 
-            await foreach (var snap in DumpFileReader.ReadDumpAsync(dumpPath, dumpProgress, ct))
+            var scanProgress = new Progress<(string PatternName, int Found, long Position)>(p =>
             {
-                ct.ThrowIfCancellationRequested();
-                regionIdx++;
-                var scanner = new AesKeyScannerService(snap);
+                StatusLabel.Text = $"Сканування дампа... {p.PatternName}: знайдено {p.Found} збігів";
+            });
 
-                var scanProgress = new Progress<(string PatternName, int Found, long Position)>(p =>
-                {
-                    StatusLabel.Text = $"Сканування регіону {regionIdx}... {p.PatternName}: +{p.Found}";
-                });
-
-                allCandidates.AddRange(await scanner.ScanAsync(scanProgress, ct));
-                // snap виходить з області видимості — byte[] може бути звільнений GC
-            }
-
+            var allCandidates = await scanner.ScanAsync(scanProgress, ct);
             AesKeyScannerService.PostProcess(allCandidates);
             allCandidates = AesKeyScannerService.Deduplicate(allCandidates);
-
-            ValidateCandidates(allCandidates, ct);
+            await ValidateCandidatesAsync(allCandidates, ct);
             ShowResults(allCandidates, sw);
         }
         catch (OperationCanceledException)

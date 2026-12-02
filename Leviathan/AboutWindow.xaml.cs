@@ -45,6 +45,16 @@ public partial class AboutWindow : Window
 
         LstChangelog.ItemsSource = new[]
         {
+            new ChangelogEntry("1.0.2", "02.12.2026",
+            [
+                "Додано векторизований сканер патернів (FastPatternScan): групування 8 патернів у 4 групи за спільним якорем, SIMD-перевірка Vector128/256/512 з автоматичним fallback на скаляр.",
+                "Додано фільтр MEM_IMAGE у ProcessMemoryScanner: зчитуються лише завантажені PE-образи (~200–500 MiB замість 4–8 GiB committed).",
+                "Додано byte-ентропію на 256-bin гістограмі замість hex-символів — більший динамічний діапазон (макс. ~5.0 замість 4.0), нові пороги Classify.",
+                "Додано індикатор CPU-інструкцій SSE2, SSSE3, AVX2, AVX-512BW, BMI2, POPCNT.",
+                "Додано AVX-512BW path для Arrow Lake/Zen 5 (64 байт/інстр.).",
+                "Додано cross-region VA-resolution, розблоковує Modern7/8 у memory/dump-режимі (фікс бага, де .text і .rdata в різних MEMORY_BASIC_INFORMATION регіонах).",
+                "Виправлено офсет MINIDUMP_MODULE: ModuleNameRva на offset 20 (а не 16, де лежить TimeDateStamp) — автопошук pak для .dmp тепер працює.",
+            ]),
             new ChangelogEntry("1.0.1", "01.12.2026",
             [
                 "Додано сканування пам’яті запущеного процесу.",
