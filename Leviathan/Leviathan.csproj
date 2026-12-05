@@ -9,18 +9,18 @@
     <LangVersion>latest</LangVersion>
     <RootNamespace>Leviathan</RootNamespace>
     <AssemblyName>Leviathan</AssemblyName>
-    <Version>1.0.2</Version>
+    <Version>1.0.3</Version>
     <Company>Hikaro</Company>
     <Product>Leviathan</Product>
     <Description>Сканер AES ключів для Unreal Engine ігор.</Description>
     <Copyright>© Hikaro 2026 · Based on AESDumpster by GHFear</Copyright>
     <ApplicationIcon>app.ico</ApplicationIcon>
 
-	  <RuntimeIdentifier>win-x64</RuntimeIdentifier>
-	  <SelfContained>false</SelfContained>
-	  <PublishSingleFile>true</PublishSingleFile>
-	  <DebugType>none</DebugType>
-	  <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+          <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+          <SelfContained>false</SelfContained>
+          <PublishSingleFile>true</PublishSingleFile>
+          <DebugType>none</DebugType>
+          <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>

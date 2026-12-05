@@ -45,6 +45,15 @@ public partial class AboutWindow : Window
 
         LstChangelog.ItemsSource = new[]
         {
+            new ChangelogEntry("1.0.3", "05.12.2026",
+            [
+                "Додано 4 патерни з AESDumpster: Legacy1b (stack-dword з movups у середині), Legacy4 (RCX-array forward), Legacy5 (RCX-array reversed), Modern7Movaps (movaps rip-relative — альтернатива movdqu для вирівняних даних MSVC).",
+                "Додано SteamStub виявлення v1/v2/v3.x.",
+                "Додано ELF-парсер для Linux-виконуваних файлів.",
+                "Додано сканування ключа із XOR-обфускацією (NFL1) — шукаються DwordArray Function та XOR-маска.",
+                "Виправлено зависання UI при скануванні дампів.",
+                "Виправлено перевірку чи pak зашифровано.",
+            ]),
             new ChangelogEntry("1.0.2", "02.12.2026",
             [
                 "Додано векторизований сканер патернів (FastPatternScan): групування 8 патернів у 4 групи за спільним якорем, SIMD-перевірка Vector128/256/512 з автоматичним fallback на скаляр.",

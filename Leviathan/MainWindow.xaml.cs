@@ -92,7 +92,7 @@ public partial class MainWindow : Window
         CpuFeatBmi2.Background = CpuFeatures.HasBmi2 ? green : red;
         CpuFeatPopcnt.Background = CpuFeatures.HasPopcnt ? green : red;
 
-        Title = $"Leviathan 1.0.2 · {CpuFeatures.Summary}";
+        Title = $"Leviathan 1.0.3 · {CpuFeatures.Summary}";
     }
 
     private void SetExe(string path)
@@ -272,7 +272,7 @@ public partial class MainWindow : Window
 
             _validator = validator;
             PakVersionText.Text = $"Версія: {validator.Info.Version}";
-            SetPakStatus(validator.Info.IsEncrypted ? "pak зашифрований" : "pak не зашифрований");
+            SetPakStatus(validator.IsPakEncrypted ? "pak зашифрований" : "pak не зашифрований");
         }
         catch (Exception ex)
         {
@@ -295,9 +295,28 @@ public partial class MainWindow : Window
 
         try
         {
-            StatusLabel.Text = "Завантаження PE-файла у пам’ять...";
-            var pe = await Task.Run(() => AesPeFile.Load(_exePath!), ct);
-            var scanner = new AesKeyScannerService(pe);
+            StatusLabel.Text = "Завантаження виконуваного файла у пам’ять...";
+
+            // Виявлення типу файла (PE vs ELF) + SteamStub
+            IBinarySource binarySource = await Task.Run(() => LoadBinarySource(_exePath!), ct);
+
+            // SteamStub detection
+            if (binarySource is AesPeFile peFile)
+            {
+                var stubResult = SteamStubDetector.Detect(peFile.RawBuffer, (int)peFile.EntryPoint, (int)peFile.ImageBase);
+
+                if (stubResult.Version != SteamStubDetector.SteamStubVersion.None)
+                {
+                    var msg = $"{stubResult.Description}\n Ключі не знайдено, бо код .text зашифрований SteamStub.\n" +
+                              $"Розпакуйте .exe через Steamless:\n{stubResult.UnpackerLink}\n\nПісля розпакування скануйте розпакований .exe.";
+                    StatusLabel.Text = $"{stubResult.Description} — потрібне розпакування";
+                    MessageBox.Show(this, msg, "Виявлено SteamStub", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    EndScan();
+                    return;
+                }
+            }
+
+            var scanner = new AesKeyScannerService(binarySource);
 
             var progress = new Progress<(string PatternName, int Found, long Position)>(p =>
             {
@@ -726,11 +745,53 @@ public partial class MainWindow : Window
 
         var first = files[0];
 
-        if (first.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && File.Exists(first))
-            SetExe(first);
-        else if (first.EndsWith(".dmp", StringComparison.OrdinalIgnoreCase) && File.Exists(first))
-            PrepareDumpScan(first);
-        else if (first.EndsWith(".pak", StringComparison.OrdinalIgnoreCase) && File.Exists(first) && (_exePath != null || _pendingDumpPath != null))
-            SetPak(first);
+        if (File.Exists(first))
+        {
+            var ext = Path.GetExtension(first).ToLowerInvariant();
+
+            if (ext == ".dmp")
+                PrepareDumpScan(first);
+            else if (ext == ".pak")
+            {
+                if (_exePath != null || _pendingDumpPath != null)
+                    SetPak(first);
+            }
+            else
+            {
+                try
+                {
+                    using var fs = new FileStream(first, FileMode.Open, FileAccess.Read, FileShare.Read, 4);
+                    var magic = new byte[4];
+                    fs.ReadExactly(magic, 0, 4);
+
+                    if (magic[0] == 0x4D && magic[1] == 0x5A) // MZ = Windows PE
+                        SetExe(first);
+                    else if (magic[0] == 0x7F && magic[1] == 0x45 && magic[2] == 0x4C && magic[3] == 0x46) // \x7FELF
+                        SetExe(first);
+                    else if (magic[0] == 0x4D && magic[1] == 0x44 && magic[2] == 0x4D && magic[3] == 0x50) // MDMP
+                        PrepareDumpScan(first);
+                    else
+                        SetExe(first);
+                }
+                catch { }
+            }
+        }
     }
+
+    private static IBinarySource LoadBinarySource(string path)
+    {
+        if (!File.Exists(path))
+            throw new FileNotFoundException($"Файл не знайдено: {path}", path);
+
+        using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 4);
+        var magic = new byte[4];
+        int read = fs.Read(magic, 0, 4);
+        fs.Close();
+
+        if (read >= 4 && magic[0] == 0x7F && magic[1] == 0x45 && magic[2] == 0x4C && magic[3] == 0x46)
+            return AesElfFile.Load(path);
+
+        return AesPeFile.Load(path);
+    }
+
 }

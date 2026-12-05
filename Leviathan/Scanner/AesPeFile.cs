@@ -19,6 +19,7 @@ public sealed class AesPeFile : IBinarySource, IDisposable
     public ushort Machine { get; private set; }
     public bool Is64Bit { get; private set; }
     public ulong ImageBase { get; private set; }
+    public uint EntryPoint { get; private set; }  // AddressOfEntryPoint (RVA)
     public uint TimeDateStamp { get; private set; }
     public List<AesPeSection> Sections { get; } = [];
 
@@ -67,6 +68,7 @@ public sealed class AesPeFile : IBinarySource, IDisposable
         if (!Is64Bit)
             throw new InvalidDataException("32-бітні PE не підтримуються.");
 
+        EntryPoint = BitConverter.ToUInt32(b, optOffset + 16);  // AddressOfEntryPoint
         ImageBase = BitConverter.ToUInt64(b, optOffset + 24);
 
         int sectionTableOffset = optOffset + sizeOfOptionalHeader;

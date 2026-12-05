@@ -1,6 +1,5 @@
 namespace Leviathan.Scanner;
 
-// Каталог сигнатур для пошуку AES-256 ключа у виконуваних файлах UE. 4 класичні патерни AESDumpster 1.2.5 (UE 4.19–5.3) + 4 сучасні (UE 5.4–5.8).
 public static class AesPatterns
 {
     public static AesPattern Legacy0 { get; } = new()
@@ -43,6 +42,36 @@ public static class AesPatterns
         Type = PatternType.StackDword
     };
 
+    public static AesPattern Legacy1b { get; } = new()
+    {
+        Name = "Legacy-C7-8x-movups-middle",
+        EngineVersionRange = "UE 4.19 - 5.3",
+        Pattern = "C7 45 ? ? ? ? ? C7 45 ? ? ? ? ? C7 45 ? ? ? ? ? C7 45 ? ? ? ? ? 0F 10 45 ? C7 45 ? ? ? ? ? C7 45 ? ? ? ? ? C7 45 ? ? ? ? ? C7 45 ? ? ? ? ?",
+        KeyOffsets = [3, 10, 17, 24, 35, 42, 49, 56],
+        KeyChunkSize = 4,
+        Type = PatternType.StackDword
+    };
+
+    public static AesPattern Legacy4 { get; } = new()
+    {
+        Name = "Legacy-RCX-array-forward",
+        EngineVersionRange = "UE 4.19 - 5.8",
+        Pattern = "C7 01 ? ? ? ? C7 41 04 ? ? ? ? C7 41 08 ? ? ? ? C7 41 0C ? ? ? ? C7 41 10 ? ? ? ? C7 41 14 ? ? ? ? C7 41 18 ? ? ? ? C7 41 1C ? ? ? ? C3",
+        KeyOffsets = [2, 9, 16, 23, 30, 37, 44, 51],
+        KeyChunkSize = 4,
+        Type = PatternType.StackDword
+    };
+
+    public static AesPattern Legacy5 { get; } = new()
+    {
+        Name = "Legacy-RCX-array-reversed",
+        EngineVersionRange = "UE 4.19 - 5.8",
+        Pattern = "C7 41 1C ? ? ? ? C7 41 18 ? ? ? ? C7 41 14 ? ? ? ? C7 41 10 ? ? ? ? C7 41 0C ? ? ? ? C7 41 08 ? ? ? ? C7 41 04 ? ? ? ? C7 01 ? ? ? ? C3",
+        KeyOffsets = [51, 45, 38, 31, 24, 17, 10, 3],
+        KeyChunkSize = 4,
+        Type = PatternType.StackDword
+    };
+
     public static AesPattern Modern5 { get; } = new()
     {
         Name = "Modern-mov-rax-imm64-disp8",
@@ -74,6 +103,17 @@ public static class AesPatterns
         RipReadSize = 16
     };
 
+    public static AesPattern Modern7Movaps { get; } = new()
+    {
+        Name = "Modern-movaps-xmm-rip-relative",
+        EngineVersionRange = "UE 5.4 - 5.8",
+        Pattern = "0F 28 05 ? ? ? ? 0F 11 47 10 0F 28 05 ? ? ? ? 0F 11 07 C3",
+        Type = PatternType.RipRelativeLoad,
+        RipDisplacementOffsets = [14, 3],
+        RipInstructionEndOffsets = [18, 7],
+        RipReadSize = 16
+    };
+
     public static AesPattern Modern8 { get; } = new()
     {
         Name = "Modern-lea-rax-rip-movq-chain",
@@ -87,22 +127,23 @@ public static class AesPatterns
 
     public static IReadOnlyList<AesPattern> All { get; } =
     [
-        Legacy0, Legacy1, Legacy2, Legacy3,
-        Modern5, Modern6, Modern7, Modern8
+        Legacy0, Legacy1, Legacy1b, Legacy2, Legacy3, Legacy4, Legacy5,
+        Modern5, Modern6, Modern7, Modern7Movaps, Modern8
     ];
 
     public static IReadOnlyList<AesPattern> ModernOnly { get; } =
     [
-        Modern5, Modern6, Modern7, Modern8
+        Modern5, Modern6, Modern7, Modern7Movaps, Modern8
     ];
 
     public static IReadOnlyList<AesPattern> LegacyOnly { get; } =
     [
-        Legacy0, Legacy1, Legacy2, Legacy3
+        Legacy0, Legacy1, Legacy1b, Legacy2, Legacy3, Legacy4, Legacy5
     ];
 
-    public static readonly HashSet<string> KnownFalsePositives = new(StringComparer.OrdinalIgnoreCase)
-    {
+    public static readonly HashSet<string> KnownFalsePositives =
+    [
+        with(StringComparer.OrdinalIgnoreCase),
         "FFD9FFD9FFD9FFD9FFD9FFD9FFD9FFD9FFD9FFD9FFD9FFD9FFD9FFD9FFD9FFD9",
         "67E6096A85AE67BB72F36E3C3AF54FA57F520E518C68059BABD9831F19CDE05B",
         "D89E05C107D57C3617DD703039590EF7310BC0FF11155868A78FF964A44FFABE",
@@ -128,5 +169,5 @@ public static class AesPatterns
         "0AD7A33E0AD7633F52B8BE3FE17A543FCDCC4C3D4260E53BAE47A13F3C583934",
         "E4D6E74FE4D667500044AC47926595380080DC43000A9B46000080BF000080BF",
         "D04C8F7D71ECC047D8A60970FBA31C9E9EC1250BBBF6459AC480947212E1DB8C"
-    };
+    ];
 }

@@ -2,10 +2,6 @@ using System.Runtime.CompilerServices;
 using System.Text;
 
 namespace Leviathan.Scanner;
-
-// Парсер .dmp файлів.
-// Використовує FileStream + IAsyncEnumerable для стрімінгу memory regions по одному — не завантажує весь файл у пам'ять.
-// Кожен регіон зчитується окремо, сканується, потім byte[] звільняється через GC.
 public static class DumpFileReader
 {
     public const uint MINIDUMP_SIGNATURE = 0x504D444D;  // 'MDMP' (LE: 4D 44 4D 50)
@@ -14,7 +10,6 @@ public static class DumpFileReader
     private const uint MemoryListStream = 5;
     private const uint Memory64ListStream = 9;
 
-    // Максимальний розмір одного memory region, що завантажується у byte[]. Захист від OOM та int.MaxValue ліміту.
     private const long MaxRegionSize = 1024L * 1024 * 1024; // 1 GB
     public sealed record MainModuleInfo(string? Path, ulong BaseOfImage, uint SizeOfImage);
 
@@ -28,6 +23,7 @@ public static class DumpFileReader
             throw new InvalidDataException("Файл замалий для minidump header.");
 
         uint signature = br.ReadUInt32();
+
         if (signature != MINIDUMP_SIGNATURE)
             throw new InvalidDataException(
                 $"Не minidump: signature 0x{signature:X8} (очікувалось 0x{MINIDUMP_SIGNATURE:X8} 'MDMP'). Імовірно не .dmp або файл пошкоджено.");
@@ -55,8 +51,9 @@ public static class DumpFileReader
         }
 
         long totalBytes = ComputeTotalBytes(br, mem64ListRva, memListRva);
-        progress?.Report((0, totalBytes));
         long bytesRead = 0;
+        long lastReportedBytes = 0;
+        const long ReportInterval = 50 * 1024 * 1024; // 50 МБ тротлінг прогресу
 
         if (mem64ListRva >= 0)
         {
@@ -74,21 +71,31 @@ public static class DumpFileReader
                 if (dataSize > 0 && dataSize <= MaxRegionSize)
                 {
                     long returnPos = br.BaseStream.Position;
-                    br.BaseStream.Position = currentRva;
-                    byte[] mem = br.ReadBytes((int)dataSize);
+                    byte[] mem = await ReadBytesAsync(fs, currentRva, (int)dataSize, ct).ConfigureAwait(false);
                     br.BaseStream.Position = returnPos;
 
                     if (mem.Length == dataSize)
                     {
                         bytesRead += dataSize;
-                        progress?.Report((bytesRead, totalBytes));
+                        // Тротлінг: звіт кожні 50 МБ або останній регіон
+                        if (bytesRead - lastReportedBytes >= ReportInterval || i == numberOfRanges - 1)
+                        {
+                            progress?.Report((bytesRead, totalBytes));
+                            lastReportedBytes = bytesRead;
+                        }
+
                         yield return new AesMemorySnapshot(mem, startOfMemoryRange);
                     }
                 }
                 else
                 {
                     bytesRead += dataSize;
-                    progress?.Report((bytesRead, totalBytes));
+
+                    if (bytesRead - lastReportedBytes >= ReportInterval)
+                    {
+                        progress?.Report((bytesRead, totalBytes));
+                        lastReportedBytes = bytesRead;
+                    }
                 }
 
                 currentRva += dataSize;
@@ -109,57 +116,86 @@ public static class DumpFileReader
 
                 if (dataSize > 0 && dataSize <= MaxRegionSize && rva >= 0 && rva + dataSize <= fs.Length)
                 {
-                    long returnPos = br.BaseStream.Position;
-                    br.BaseStream.Position = rva;
-                    byte[] mem = br.ReadBytes((int)dataSize);
-                    br.BaseStream.Position = returnPos;
+                    byte[] mem = await ReadBytesAsync(fs, rva, (int)dataSize, ct).ConfigureAwait(false);
 
                     if (mem.Length == dataSize)
                     {
                         bytesRead += dataSize;
-                        progress?.Report((bytesRead, totalBytes));
+                        if (bytesRead - lastReportedBytes >= ReportInterval)
+                        {
+                            progress?.Report((bytesRead, totalBytes));
+                            lastReportedBytes = bytesRead;
+                        }
+
                         yield return new AesMemorySnapshot(mem, startOfMemoryRange);
                     }
                 }
                 else
                 {
                     bytesRead += dataSize;
-                    progress?.Report((bytesRead, totalBytes));
+
+                    if (bytesRead - lastReportedBytes >= ReportInterval)
+                    {
+                        progress?.Report((bytesRead, totalBytes));
+                        lastReportedBytes = bytesRead;
+                    }
                 }
             }
         }
+
+        progress?.Report((bytesRead, totalBytes));
+    }
+
+    private static async Task<byte[]> ReadBytesAsync(FileStream fs, long position, int count, CancellationToken ct)
+    {
+        fs.Position = position;
+        var buffer = new byte[count];
+        int totalRead = 0;
+
+        while (totalRead < count)
+        {
+            int read = await fs.ReadAsync(buffer.AsMemory(totalRead, count - totalRead), ct).ConfigureAwait(false);
+            if (read == 0) break;
+            totalRead += read;
+        }
+
+        if (totalRead < count)
+        {
+            Array.Resize(ref buffer, totalRead);
+        }
+
+        return buffer;
     }
 
     // Читає дамп і повертає UnifiedMemorySource з регіонами, відфільтрованими за адресним діапазоном головного модуля.
-    // Розблоковує Modern7/8 cross-region RIP-відносні патерни.
-    // Якщо головний модуль не знайдено — повертає ВСІ регіони без фільтра (fallback, зате не втрачаємо жодного ключа).
     public static async Task<UnifiedMemorySource> ReadDumpUnifiedAsync(string path, IProgress<(long bytesRead, long totalBytes)>? progress = null, CancellationToken ct = default)
     {
-        // Перший прохід: визначити головний модуль
-        MainModuleInfo? mainModule = null;
-        try
+        MainModuleInfo? mainModule = await Task.Run(() =>
         {
-            mainModule = ReadMainModuleInfo(path);
-        }
-        catch { /* ігноруємо помилки читання module list — fallback до без-фільтра */ }
+            try { return ReadMainModuleInfo(path); }
+            catch { return null; }
+        }, ct).ConfigureAwait(false);
 
         ulong filterBase = mainModule?.BaseOfImage ?? 0;
         ulong filterEnd = mainModule is not null
             ? mainModule.BaseOfImage + mainModule.SizeOfImage
             : ulong.MaxValue;
 
-        // Другий прохід: зчитати регіони, відфільтрувати за діапазоном головного модуля
         var regions = new List<MemoryRegion>();
-        await foreach (var snap in ReadDumpAsync(path, progress, ct))
+        await foreach (var snap in ReadDumpAsync(path, progress, ct).ConfigureAwait(false))
         {
             ct.ThrowIfCancellationRequested();
             ulong regionEnd = snap.BaseAddress + (ulong)snap.Size;
 
-            // Включаємо регіон, якщо він перетинається з [filterBase, filterEnd). Якщо головний модуль не знайдено (filterEnd = MaxValue) — включаємо всі.
             if (regionEnd > filterBase && snap.BaseAddress < filterEnd)
             {
-                // Для дампа немає інформації про protection per region (MINIDUMP_MEMORY_LIST не зберігає).
-                // За замовчуванням вважаємо регіон кодом (.text-подібним). Це впливає лише на AesKeyCandidate.FromRdataSection (для Modern7/8 ключі .rdata форсовано true).
+                if (mainModule is null && snap.Size >= 2)
+                {
+                    var buf = snap.RawBuffer;
+
+                    if (buf[0] != 0x4D || buf[1] != 0x5A)
+                        continue;
+                }
                 regions.Add(new MemoryRegion(snap.BaseAddress, snap.RawBuffer, 0x60000020));
             }
         }
@@ -212,7 +248,6 @@ public static class DumpFileReader
     public static string? FindMainModulePath(Stream stream)
         => ReadMainModuleInfo(stream)?.Path;
 
-    // Використовується ReadDumpUnifiedAsync для фільтрації регіонів за адресним діапазоном.
     public static MainModuleInfo? ReadMainModuleInfo(string path)
     {
         using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536);
@@ -260,7 +295,6 @@ public static class DumpFileReader
         if (numberOfModules < 1)
             return null;
 
-        // Перший MINIDUMP_MODULE починається відразу після NumberOfModules (moduleListRva + 4).
         long moduleStart = moduleListRva + 4L;
         br.BaseStream.Position = moduleStart + 0;
         ulong baseOfImage = br.ReadUInt64();
@@ -281,6 +315,7 @@ public static class DumpFileReader
                 {
                     path = Encoding.Unicode.GetString(br.ReadBytes(stringLength));
                 }
+
                 catch { path = null; }
             }
         }

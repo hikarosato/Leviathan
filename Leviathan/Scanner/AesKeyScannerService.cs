@@ -63,6 +63,26 @@ public sealed class AesKeyScannerService(IBinarySource source, IReadOnlyList<Aes
                 }
             }
         }
+
+        try
+        {
+            var existingKeys = new HashSet<string>(results.Select(c => c.KeyHex), StringComparer.OrdinalIgnoreCase);
+            var xorCandidates = Nfl1KeyExtractor.Extract(_source, existingKeys, ct);
+
+            foreach (var xc in xorCandidates)
+            {
+                results.Add(new AesKeyCandidate
+                {
+                    KeyBytes = xc.KeyBytes,
+                    MatchOffset = xc.MatchOffset,
+                    PatternName = xc.PatternName,
+                    VirtualAddress = xc.VirtualAddress,
+                    FromRdataSection = true
+                });
+            }
+        }
+        catch { }
+
         return results;
     }
 

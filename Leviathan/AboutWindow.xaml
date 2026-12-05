@@ -72,8 +72,9 @@
                     <StackPanel>
                         <TextBlock Text="Класичні патерни (UE 4.19–5.3)" FontWeight="SemiBold" Margin="0,0,0,6" Foreground="{DynamicResource TextForegroundBrush}"/>
                         <TextBlock TextWrapping="Wrap" Margin="0,0,0,12" Foreground="{DynamicResource TextForegroundBrush}">
-                            4 сигнатури AESDumpster 1.2.5: 8× mov dword ptr [reg+disp], imm32 з ключем у безпосередніх значеннях.
-                            Включає відомі behavior-особливості (reversed-dword offset у Pattern 3, 4-байтний offset-баг у Pattern 0).
+                            7 сигнатур AESDumpster: 8× mov dword ptr [reg+disp], imm32 з ключем у безпосередніх значеннях.
+                            Включає варіанти з disp8/disp32, REX-префіксом, зворотним порядком dword (Pattern 3),
+                            movups у середині (Legacy1b), та RCX-array функції запису ключа (Legacy4/5: C7 01/C7 41 + C3).
                         </TextBlock>
 
                         <TextBlock Text="Сучасні патерни (UE 5.4–5.8)" FontWeight="SemiBold" Margin="0,0,0,6" Foreground="{DynamicResource TextForegroundBrush}"/>
@@ -86,8 +87,35 @@
                         <TextBlock TextWrapping="Wrap" Margin="0,4,0,0" Foreground="{DynamicResource TextForegroundBrush}">
                             <Run FontWeight="SemiBold">Pattern 7:</Run> 2× movdqu xmm0, [rip+disp32] + movdqu [rsp], xmm0 — ключ у .rdata, RIP-відносна адресація.
                         </TextBlock>
+                        <TextBlock TextWrapping="Wrap" Margin="0,4,0,0" Foreground="{DynamicResource TextForegroundBrush}">
+                            <Run FontWeight="SemiBold">Pattern 7b:</Run> 2× movaps xmm0, [rip+disp32] + movups [rdi], xmm0 — альтернатива movdqu для вирівняних даних (MSVC).
+                        </TextBlock>
                         <TextBlock TextWrapping="Wrap" Margin="0,4,0,12" Foreground="{DynamicResource TextForegroundBrush}">
                             <Run FontWeight="SemiBold">Pattern 8:</Run> lea rax, [rip+disp32] + ланцюжок mov rcx,[rax+off]; mov [rsi+off],rcx × 4 — 32-байтний ключ у .rdata.
+                        </TextBlock>
+
+                        <Separator Margin="0,4" Background="{DynamicResource BorderBrush}"/>
+
+                        <TextBlock Text="NFL1 XOR-деобфускація" FontWeight="SemiBold" Margin="0,8,0,6" Foreground="{DynamicResource TextForegroundBrush}"/>
+                        <TextBlock TextWrapping="Wrap" Margin="0,0,0,12" Foreground="{DynamicResource TextForegroundBrush}">
+                            Для ігор з XOR-обфускацією ключа (напр. FANTASY LIFE i). Шукає DwordArray Function (function-level pattern з LEA+CALL+LEA+LEA+JMP),
+                            витягує RIP-відносні displacement, читає обфускований ключ та XOR-маску з .rdata.
+                            Працює для всіх джерел: PE, ELF, memory, dump — з cross-region VA-resolution.
+                        </TextBlock>
+
+                        <Separator Margin="0,4" Background="{DynamicResource BorderBrush}"/>
+
+                        <TextBlock Text="SteamStub detection" FontWeight="SemiBold" Margin="0,8,0,6" Foreground="{DynamicResource TextForegroundBrush}"/>
+                        <TextBlock TextWrapping="Wrap" Margin="0,0,0,12" Foreground="{DynamicResource TextForegroundBrush}">
+                            Автоматично перевіряє PE entry point на SteamStub v1/v2/v3.x. Якщо виявлено — попереджає користувача
+                            і пропонує розпакувати .exe через Steamless перед скануванням.
+                        </TextBlock>
+
+                        <Separator Margin="0,4" Background="{DynamicResource BorderBrush}"/>
+
+                        <TextBlock Text="ELF-підтримка" FontWeight="SemiBold" Margin="0,8,0,6" Foreground="{DynamicResource TextForegroundBrush}"/>
+                        <TextBlock TextWrapping="Wrap" Margin="0,0,0,12" Foreground="{DynamicResource TextForegroundBrush}">
+                            Підтримка Linux ELF-бінарників.
                         </TextBlock>
 
                         <Separator Margin="0,4" Background="{DynamicResource BorderBrush}"/>
@@ -113,9 +141,8 @@
                         <TextBlock Text="Сканування дампів (.dmp файл)" FontWeight="SemiBold" Margin="0,8,0,6" Foreground="{DynamicResource TextForegroundBrush}"/>
                         <TextBlock TextWrapping="Wrap" Margin="0,0,0,12" Foreground="{DynamicResource TextForegroundBrush}">
                             Кнопка «Дамп...» відкриває .dmp файл, створений через Диспетчер задач → «Створити файл дампа».
-                            Парсинг Windows minidump формату: MemoryListStream (невеликі дампи) та Memory64ListStream (повні дампи з усією пам’яттю процесу).
-                            Усі регіони головного модуля завантажуються у
-                            <Run FontWeight="SemiBold">UnifiedMemorySource</Run> для cross-region VA-resolution Modern7/8.
+                            Парсинг Windows minidump: MemoryListStream та Memory64ListStream. Усі регіони головного модуля завантажуються у
+                            <Run FontWeight="SemiBold">UnifiedMemorySource</Run> для cross-region VA-resolution.
                         </TextBlock>
 
                         <Separator Margin="0,4" Background="{DynamicResource BorderBrush}"/>
@@ -126,16 +153,18 @@
                             <Run FontWeight="SemiBold">AVX-512BW</Run> (Ice Lake+/Zen 4+, 64 байт/інстр.) →
                             <Run FontWeight="SemiBold">AVX2</Run> (Haswell 2013+, 32 байт/інстр.) →
                             <Run FontWeight="SemiBold">SSE2</Run> (baseline x86-64, 16 байт/інстр.) → скалярний fallback.
-                            Групування 8 патернів у 4 групи за спільним якорем зменшує проходи буфером.
+                            Групування 12 патернів за спільним якорем зменшує проходи буфером.
                             <Run FontWeight="SemiBold">FrozenDictionary</Run> кеш CompiledPattern після першого скану.
+                            Індикатор CPU-інструкцій у нижньому лівому куті показує підтримку зеленими/червоними чипами.
                         </TextBlock>
 
                         <Separator Margin="0,4" Background="{DynamicResource BorderBrush}"/>
 
                         <TextBlock Text="Обмеження" FontWeight="SemiBold" Margin="0,8,0,6" Foreground="{DynamicResource TextForegroundBrush}"/>
                         <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextForegroundBrush}">
-                            Не працюватиме, якщо .exe запакований (Denuvo, VMProtect, custom packer), має обфускований XOR-маскою ключ, або ключ генерується динамічно через FCoreDelegates::GetPakEncryptionKeyDelegate (RPC/сервіс).
-                            У таких випадках використовуйте breakpoint на FAES::DecryptData у x64dbg/IDA, зчитайте 32 байти з регістра/стеку.
+                            Не працюватиме, якщо .exe запакований протектором (Denuvo, VMProtect, custom packer) або ключ генерується динамічно через
+                            <Run FontWeight="SemiBold">FCoreDelegates::GetPakEncryptionKeyDelegate</Run> (RPC/сервіс).
+                            У складних випадках використовуйте breakpoint на FAES::DecryptData у x64dbg/IDA, зчитайте 32 байти з регістра/стеку.
                         </TextBlock>
                     </StackPanel>
                 </ScrollViewer>
