@@ -92,7 +92,7 @@ public partial class MainWindow : Window
         CpuFeatBmi2.Background = CpuFeatures.HasBmi2 ? green : red;
         CpuFeatPopcnt.Background = CpuFeatures.HasPopcnt ? green : red;
 
-        Title = $"Leviathan 1.0.3 · {CpuFeatures.Summary}";
+        Title = $"Leviathan 1.0.4 · {CpuFeatures.Summary}";
     }
 
     private void SetExe(string path)
@@ -330,6 +330,7 @@ public partial class MainWindow : Window
             candidates = AesKeyScannerService.Deduplicate(candidates);
             StatusLabel.Text = $"Сканування завершено. Унікальних ключів: {candidates.Count}. Валідація...";
             await ValidateCandidatesAsync(candidates, ct);
+            await SearchTextKeyAsync(candidates, (v, p) => TextKeyScanner.ScanFile(_exePath!, v, p, ct), ct);
             ShowResults(candidates, sw);
         }
         catch (OperationCanceledException)
@@ -442,6 +443,32 @@ public partial class MainWindow : Window
                     iprogress.Report((checkedCount, verified));
             }
         }, ct);
+    }
+
+    private async Task SearchTextKeyAsync(List<AesKeyCandidate> candidates, Func<AesKeyValidator, IProgress<double>, AesKeyCandidate?> search, CancellationToken ct)
+    {
+        if (_validator is not { HasPakForValidation: true, IsPakEncrypted: true } validator
+            || candidates.Any(c => c.Verified))
+            return;
+
+        ScanProgress.IsIndeterminate = false;
+        ScanProgress.Maximum = 1;
+        ScanProgress.Value = 0;
+
+        var progress = new Progress<double>(p =>
+        {
+            ScanProgress.Value = Math.Max(ScanProgress.Value, p);
+            StatusLabel.Text = $"Пошук текстового ключа... {p:P0}";
+        });
+
+        var found = await Task.Run(() => search(validator, progress), ct);
+
+        if (found == null)
+            return;
+
+        AesKeyScannerService.PostProcess([found]);
+        candidates.RemoveAll(c => c.KeyHex == found.KeyHex);
+        candidates.Add(found);
     }
 
     private void ShowResults(List<AesKeyCandidate> candidates, Stopwatch sw)
@@ -589,6 +616,7 @@ public partial class MainWindow : Window
             AesKeyScannerService.PostProcess(allCandidates);
             allCandidates = AesKeyScannerService.Deduplicate(allCandidates);
             await ValidateCandidatesAsync(allCandidates, ct);
+            await SearchTextKeyAsync(allCandidates, (v, p) => TextKeyScanner.ScanRegions(source.Regions, v, p, ct), ct);
             ShowResults(allCandidates, sw);
         }
         catch (OperationCanceledException)
@@ -707,6 +735,7 @@ public partial class MainWindow : Window
             AesKeyScannerService.PostProcess(allCandidates);
             allCandidates = AesKeyScannerService.Deduplicate(allCandidates);
             await ValidateCandidatesAsync(allCandidates, ct);
+            await SearchTextKeyAsync(allCandidates, (v, p) => TextKeyScanner.ScanRegions(source.Regions, v, p, ct), ct);
             ShowResults(allCandidates, sw);
         }
         catch (OperationCanceledException)

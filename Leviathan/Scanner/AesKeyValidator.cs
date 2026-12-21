@@ -203,6 +203,17 @@ public sealed class AesKeyValidator
         }
     }
 
+    public bool IsIndexKey(byte[] key32)
+    {
+        if (!HasPakForValidation)
+            return false;
+
+        var plain = Aes256EcbDecrypt(key32, _indexFirstBlock!);
+        int length = BitConverter.ToInt32(plain, 0);
+
+        return length is > 3 and < 1024 && plain.AsSpan(4, 3).SequenceEqual("../"u8);
+    }
+
     public static byte[] Aes256EcbDecrypt(byte[] key32, byte[] ciphertext16)
     {
         if (key32.Length != 32)

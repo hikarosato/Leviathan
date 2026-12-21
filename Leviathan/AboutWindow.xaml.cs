@@ -45,6 +45,10 @@ public partial class AboutWindow : Window
 
         LstChangelog.ItemsSource = new[]
         {
+            new ChangelogEntry("1.0.4", "21.12.2026",
+            [
+                "Додано пошук текстових AES ключів (32 друковані символи) в exe, дампах та пам’яті процесу: запускається, якщо патерни не дали підтвердженого ключа.",
+            ]),
             new ChangelogEntry("1.0.3", "05.12.2026",
             [
                 "Додано 4 патерни з AESDumpster: Legacy1b (stack-dword з movups у середині), Legacy4 (RCX-array forward), Legacy5 (RCX-array reversed), Modern7Movaps (movaps rip-relative — альтернатива movdqu для вирівняних даних MSVC).",
